@@ -1,5 +1,5 @@
 // 온라인이면 최신 파일을 받아오고, 오프라인이면 저장해 둔 파일로 열려요.
-const CACHE = 'budget-plan-v1';
+const CACHE = 'budget-plan-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {

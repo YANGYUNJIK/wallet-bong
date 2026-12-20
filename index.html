@@ -199,8 +199,8 @@ function findItem(id){
 }
 function sum(items,k){return items.reduce(function(s,i){return s+(i[k]||0)},0)}
 function stats(a){
-  var plan=sum(a.items,'plan'), d=sum(a.items,'delta');
-  return {plan:plan,gap:a.budget-plan,actGap:a.actual==null?null:a.actual-plan,delta:d,nextPlan:plan+d,nextGap:a.budget-(plan+d)};
+  var plan=sum(a.items,'plan');
+  return {plan:plan,gap:a.budget-plan,actGap:a.actual==null?null:a.actual-plan};
 }
 
 /* ---------- render ---------- */
@@ -219,18 +219,15 @@ function nextLabel(){return monthNum(addMonth(state.current,1))+'월'}
 function rowHTML(it){
   return '<button type="button" class="row" data-act="item" data-id="'+it.id+'">'
     +'<span class="r-name">'+esc(it.name)
-    +(it.day?'<span class="tag">'+it.day+'일</span>':'')
-    +(it.delta?'<span class="tag chg">'+nextLabel()+' '+signed(it.delta)+'</span>':'')
     +'</span><span class="r-val">'+won(it.plan)+'</span>'
-    +(it.note?'<span class="r-sub">'+esc(it.note)+'</span>':'')
     +'</button>';
 }
 function groupHTML(a,name,members){
   var key=a.id+'|'+name, closed=state.ui.closed.indexOf(key)>=0;
-  var total=sum(members,'plan'), d=sum(members,'delta');
+  var total=sum(members,'plan');
   var h='<button type="button" class="row grp" data-act="grp" data-key="'+esc(key)+'" aria-expanded="'+(!closed)+'">'
     +'<span class="r-name">'+CARET+esc(name)
-    +(d?'<span class="tag chg">'+nextLabel()+' '+signed(d)+'</span>':'')+'</span>'
+    +'</span>'
     +'<span class="r-val">'+won(total)+'</span>'
     +'<span class="r-sub">항목 '+members.length+'개</span></button>';
   if(!closed) h+='<div class="kids">'+members.map(rowHTML).join('')+'</div>';
@@ -272,7 +269,6 @@ function render(){
   var pct=a.budget>0?Math.min(1,s.plan/a.budget):(s.plan>0?1:0);
   var lines='';
   if(a.actual!=null) lines+='<p>실제 예산 '+won(a.actual)+' 기준으로는 <b class="'+gapCls(s.actGap)+'">'+gapText(s.actGap)+'</b></p>';
-  if(s.delta!==0) lines+='<p>'+nextLabel()+'에는 '+signed(s.delta)+' 늘어나 나갈 금액이 '+won(s.nextPlan)+'이에요. 지금 예산 그대로면 <b class="'+gapCls(s.nextGap)+'">'+gapText(s.nextGap)+'</b></p>';
 
   h+='<section class="panel" role="tabpanel" style="--acc:'+accColor(a)+'">'
     +'<div class="hero"><div class="lbl">'+esc(a.name)+' 통장, 감액 예산 대비 나갈 금액</div>'
@@ -340,24 +336,19 @@ function openItemForm(itemId,acctId){
   var a,it=null;
   if(itemId){var f=findItem(itemId); a=f.a; it=f.it;} else a=acct(acctId);
   var pp=it?amtParts(it.plan):{unit:'man',v:''};
-  var dp=it&&it.delta?amtParts(it.delta):{unit:'man',v:''};
   var groups=[]; a.items.forEach(function(x){if(x.group&&groups.indexOf(x.group)<0) groups.push(x.group)});
   openSheet(
     '<h2 id="sheet-title">'+(it?'항목 수정':'항목 추가')+'</h2><p class="sub">'+esc(a.name)+' 통장</p>'
     +'<div class="field"><label for="f-name">이름</label><input type="text" id="f-name" autocomplete="off" placeholder="예: 식비" value="'+esc(it?it.name:'')+'"></div>'
     +amtField('f-plan','나갈 금액',pp.unit,pp.v)
     +(it?amtField('f-used','쓴 돈 반영(선택)','man','')+'<p class="sub" style="margin:-8px 0 14px">입력하면 나갈 금액과 통장 예산(감액, 실제)에서 같은 금액을 함께 빼요.</p>':'')
-    +amtField('f-delta',nextLabel()+'에 늘거나 줄 금액(선택)',dp.unit,dp.v)
     +'<div class="field"><label for="f-group">묶음(선택)</label><input type="text" id="f-group" list="f-groups" autocomplete="off" placeholder="예: 생활비" value="'+esc(it?it.group:'')+'">'
     +'<datalist id="f-groups">'+groups.map(function(g){return '<option value="'+esc(g)+'">'}).join('')+'</datalist></div>'
-    +'<div class="field"><label for="f-day">납부일(선택)</label><input type="number" id="f-day" inputmode="numeric" min="1" max="31" placeholder="예: 25" value="'+(it&&it.day?it.day:'')+'"></div>'
-    +'<div class="field"><label for="f-note">메모(선택)</label><input type="text" id="f-note" autocomplete="off" placeholder="예: 연 1회" value="'+esc(it?it.note:'')+'"></div>'
     +'<div class="err"></div>'
     +'<div class="btns" style="--acc:'+accColor(a)+'"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn pri" data-act="saveitem">저장</button></div>'
     +(it?'<div class="btns"><button type="button" class="btn dng" data-act="delitem" data-id="'+it.id+'">이 항목 삭제</button></div>':'')
   ,it?'f-plan':'f-name');
   sheet.dataset.acct=a.id; sheet.dataset.item=it?it.id:'';
-  var d=document.getElementById('f-delta'); d.dataset.signed='1'; updatePreview(d);
   updatePreview(document.getElementById('f-plan'));
 }
 function saveItem(){
@@ -366,19 +357,16 @@ function saveItem(){
   if(!name) return setErr('이름을 입력해 주세요');
   var p=readAmt('f-plan');
   if(p==null||p<0) return setErr('나갈 금액을 숫자로 입력해 주세요');
-  var dt=val('f-delta').trim(), d=0;
-  if(dt){d=readAmt('f-delta'); if(d==null) return setErr('변동 금액은 숫자로 입력해 주세요 (줄 때는 앞에 -)')}
-  var dtxt=val('f-day').trim(), day=null;
-  if(dtxt){day=parseInt(dtxt,10); if(!(day>=1&&day<=31)) return setErr('납부일은 1에서 31 사이로 입력해 주세요')}
-  var g=val('f-group').trim(), note=val('f-note').trim();
+  var g=val('f-group').trim();
   var used=0, ut=iid?val('f-used').trim():'';
   if(ut){used=readAmt('f-used'); if(used==null||used<=0) return setErr('쓴 금액을 숫자로 입력해 주세요')}
   if(iid){
     var it=a.items.filter(function(x){return x.id===iid})[0];
-    it.name=name; it.plan=Math.max(0,p-used); it.delta=d; it.group=g; it.day=day; it.note=note;
+    it.name=name; it.plan=Math.max(0,p-used); it.group=g;
+    delete it.delta; delete it.day; delete it.note;
     if(used){a.budget-=used; if(a.actual!=null) a.actual-=used}
   } else {
-    a.items.push({id:uid(),name:name,plan:p,note:note,day:day,group:g,delta:d});
+    a.items.push({id:uid(),name:name,plan:p,group:g});
   }
   var s=stats(a);
   save(); render(); closeSheet();
@@ -426,13 +414,13 @@ var H={
     var k=addMonth(state.current,1);
     if(state.months[k]){state.current=k; save(); render(); return}
     var label=monthNum(k)+'월', src=curMonth();
-    var preview=src.accounts.map(function(a){var s=stats(a); return a.name+': 나갈 금액 '+won(s.nextPlan)+', '+gapText(s.nextGap)}).join('\n');
+    var preview=src.accounts.map(function(a){var s=stats(a); return a.name+': 나갈 금액 '+won(s.plan)+', '+gapText(s.gap)}).join('\n');
     openConfirm(label+' 계획을 만들까요?',
-      monthNum(state.current)+'월 내용을 복사하면서 항목에 적어둔 변동 금액을 나갈 금액에 더하거나 빼요. 예산은 그대로 가져와요.\n\n지금 예산 그대로라면\n'+preview,
+      monthNum(state.current)+'월 내용을 그대로 복사해요. 예산도 그대로 가져와요.\n\n지금 예산 그대로라면\n'+preview,
       '만들기',function(){
       state.months[k]={accounts:src.accounts.map(function(a){return {
         id:a.id,name:a.name,budget:a.budget,actual:a.actual,
-        items:a.items.map(function(i){return {id:uid(),name:i.name,plan:Math.max(0,i.plan+(i.delta||0)),note:'',day:i.day,group:i.group,delta:0}})
+        items:a.items.map(function(i){return {id:uid(),name:i.name,plan:i.plan,group:i.group}})
       }})};
       state.current=k; save(); render(); closeSheet(); toast(label+' 계획을 만들었어요. 통장 예산을 확인해 주세요');
     });
