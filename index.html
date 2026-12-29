@@ -85,6 +85,11 @@ button.stat:active{background:var(--soft)}
 .tag.chg{color:var(--acc);border-color:var(--acc)}
 .caret{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;transition:transform .15s}
 .grp[aria-expanded="true"] .caret{transform:rotate(90deg)}
+.line{display:flex;border-top:1px solid var(--line)}
+.line .row{border-top:0;flex:1;min-width:0;padding-left:4px}
+.grip{flex:none;width:44px;display:grid;place-items:center;background:none;border:0;padding:0;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sort.drag{position:relative;z-index:5;background:var(--surface);box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.sort.drag .grip{cursor:grabbing;color:var(--acc)}
 .kids{border-left:4px solid var(--acc);margin-left:14px;background:color-mix(in srgb,var(--soft) 35%,transparent)}
 .add{display:block;width:100%;padding:14px 18px;text-align:left;background:none;border:0;border-top:1px solid var(--line);color:var(--acc);font-weight:500}
 .add:active{background:var(--soft)}
@@ -216,22 +221,26 @@ var CARET='<svg class="caret" viewBox="0 0 14 14" fill="none" stroke="currentCol
 
 function nextLabel(){return monthNum(addMonth(state.current,1))+'월'}
 
+var ICON_GRIP='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg>';
+function gripHTML(key,name){
+  return '<button type="button" class="grip" data-grip="'+esc(key)+'" aria-label="'+esc(name)+' 순서 바꾸기 (끌거나 위아래 화살표 키)">'+ICON_GRIP+'</button>';
+}
 function rowHTML(it){
-  return '<button type="button" class="row" data-act="item" data-id="'+it.id+'">'
+  return '<div class="sort" data-id="'+it.id+'"><div class="line">'+gripHTML(it.id,it.name)+'<button type="button" class="row" data-act="item" data-id="'+it.id+'">'
     +'<span class="r-name">'+esc(it.name)
     +'</span><span class="r-val">'+won(it.plan)+'</span>'
-    +'</button>';
+    +'</button></div></div>';
 }
 function groupHTML(a,name,members){
   var key=a.id+'|'+name, closed=state.ui.closed.indexOf(key)>=0;
   var total=sum(members,'plan');
-  var h='<button type="button" class="row grp" data-act="grp" data-key="'+esc(key)+'" aria-expanded="'+(!closed)+'">'
+  var h='<div class="sort" data-group="'+esc(name)+'"><div class="line">'+gripHTML('g:'+name,name+' 묶음')+'<button type="button" class="row grp" data-act="grp" data-key="'+esc(key)+'" aria-expanded="'+(!closed)+'">'
     +'<span class="r-name">'+CARET+esc(name)
     +'</span>'
     +'<span class="r-val">'+won(total)+'</span>'
-    +'<span class="r-sub">항목 '+members.length+'개</span></button>';
+    +'<span class="r-sub">항목 '+members.length+'개</span></button></div>';
   if(!closed) h+='<div class="kids">'+members.map(rowHTML).join('')+'</div>';
-  return h;
+  return h+'</div>';
 }
 function itemsHTML(a){
   if(!a.items.length) return '<div class="empty">아직 항목이 없어요. 아래에서 첫 항목을 추가해 보세요.</div>';
@@ -242,7 +251,7 @@ function itemsHTML(a){
       out+=groupHTML(a,it.group,a.items.filter(function(x){return x.group===it.group}));
     } else out+=rowHTML(it);
   });
-  return out;
+  return '<div class="list">'+out+'</div>';
 }
 
 function render(){
@@ -405,6 +414,85 @@ function openBackup(){
     +'<div class="err"></div>'
     +'<div class="btns"><button type="button" class="btn" data-act="copybackup">복사</button><button type="button" class="btn pri" data-act="restore" style="--acc:var(--shin)">이 내용으로 복원</button></div>');
 }
+
+/* ---------- reorder ---------- */
+// 화면에 보이는 순서를 그대로 저장해요. 접힌 묶음은 안의 순서를 유지해요.
+function commitOrder(){
+  var list=app.querySelector('.list'); if(!list) return;
+  var a=activeAcct(), byId={}, next=[];
+  a.items.forEach(function(i){byId[i.id]=i});
+  Array.prototype.forEach.call(list.children,function(el){
+    if(el.dataset.id){next.push(byId[el.dataset.id]); return}
+    var kids=el.querySelectorAll('.sort[data-id]');
+    if(kids.length) kids.forEach(function(k){next.push(byId[k.dataset.id])});
+    else a.items.forEach(function(i){if(i.group===el.dataset.group) next.push(i)});
+  });
+  a.items=next; save();
+}
+function focusGrip(key){
+  var g=Array.prototype.filter.call(app.querySelectorAll('[data-grip]'),function(b){return b.dataset.grip===key})[0];
+  if(g) g.focus({preventScroll:true});
+}
+var drag=null;
+function moveDrag(){
+  var el=drag.el, parent=el.parentNode, n;
+  var top=drag.y-drag.grab, h=el.offsetHeight;
+  while((n=el.previousElementSibling)){
+    var r=n.getBoundingClientRect();
+    if(top>=r.top+r.height/2) break;
+    parent.insertBefore(n,el.nextSibling);
+  }
+  while((n=el.nextElementSibling)){
+    var q=n.getBoundingClientRect();
+    if(top+h<=q.top+q.height/2) break;
+    parent.insertBefore(n,el);
+  }
+  el.style.transform='';
+  el.style.transform='translateY('+(top-el.getBoundingClientRect().top)+'px)';
+}
+// 화면 위아래 끝으로 끌면 자동으로 스크롤해요.
+function autoScroll(){
+  if(!drag) return;
+  var edge=70, d=drag.y<edge?-8:(drag.y>window.innerHeight-edge?8:0);
+  if(d&&drag.moved){window.scrollBy(0,d); moveDrag()}
+  drag.raf=requestAnimationFrame(autoScroll);
+}
+function endDrag(e){
+  if(!drag||e.pointerId!==drag.pid) return;
+  cancelAnimationFrame(drag.raf);
+  var key=drag.key, keep=e.type==='pointerup'&&drag.moved;
+  drag=null;
+  if(keep) commitOrder();
+  render(); focusGrip(key);
+}
+document.addEventListener('pointerdown',function(e){
+  var g=e.target.closest&&e.target.closest('[data-grip]');
+  if(!g||drag||e.button!==0) return;
+  e.preventDefault();
+  var el=g.closest('.sort');
+  drag={el:el,key:g.dataset.grip,pid:e.pointerId,y:e.clientY,start:e.clientY,grab:e.clientY-el.getBoundingClientRect().top,moved:false};
+  el.classList.add('drag');
+  drag.raf=requestAnimationFrame(autoScroll);
+});
+document.addEventListener('pointermove',function(e){
+  if(!drag||e.pointerId!==drag.pid) return;
+  drag.y=e.clientY;
+  if(Math.abs(e.clientY-drag.start)>4) drag.moved=true;
+  if(drag.moved) moveDrag();
+});
+document.addEventListener('pointerup',endDrag);
+document.addEventListener('pointercancel',endDrag);
+document.addEventListener('keydown',function(e){
+  var g=e.target.closest&&e.target.closest('[data-grip]');
+  if(!g||drag||(e.key!=='ArrowUp'&&e.key!=='ArrowDown')) return;
+  e.preventDefault();
+  var el=g.closest('.sort'), up=e.key==='ArrowUp';
+  var n=up?el.previousElementSibling:el.nextElementSibling;
+  if(!n) return;
+  el.parentNode.insertBefore(el,up?n:n.nextSibling);
+  var key=g.dataset.grip;
+  commitOrder(); render(); focusGrip(key);
+});
 
 /* ---------- actions ---------- */
 var H={
