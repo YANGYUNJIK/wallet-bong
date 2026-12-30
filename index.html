@@ -57,7 +57,7 @@ button{cursor:pointer}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tab{background:transparent;border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:12px;padding:9px 12px 10px;text-align:left}
 .tab[aria-selected="true"]{background:var(--surface);border-color:var(--acc);border-top-width:4px}
-.tab .n{display:block;font-size:13px;color:var(--muted)}
+.tab .n{overflow-wrap:anywhere;display:block;font-size:13px;color:var(--muted)}
 .tab .v{display:block;font-size:17px;font-weight:700}
 
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-top:12px;overflow:hidden}
@@ -271,7 +271,7 @@ function render(){
   h+='<div class="tabs" role="tablist">'+m.accounts.map(function(x){
     var g=stats(x).gap;
     return '<button type="button" role="tab" class="tab" data-act="tab" data-id="'+x.id+'" aria-selected="'+(x.id===a.id)+'" style="--acc:'+accColor(x)+'">'
-      +'<span class="n">'+esc(x.name)+'</span><span class="v '+gapCls(g)+'">'+gapText(g)+'</span></button>';
+      +'<span class="n">'+esc(x.name)+(x.id===a.id?' ✎':'')+'</span><span class="v '+gapCls(g)+'">'+gapText(g)+'</span></button>';
   }).join('')+'</div>';
 
   var s=stats(a);
@@ -396,6 +396,18 @@ function openBudget(id){
   updatePreview(document.getElementById('d-budget')); updatePreview(document.getElementById('d-actual'));
 }
 
+/* ---------- account name ---------- */
+function openRename(id){
+  var a=acct(id);
+  openSheet(
+    '<h2 id="sheet-title">통장 이름 바꾸기</h2><p class="sub">모든 달에 똑같이 적용돼요.</p>'
+    +'<div class="field"><label for="n-name">이름</label><input type="text" id="n-name" maxlength="12" autocomplete="off" value="'+esc(a.name)+'"></div>'
+    +'<div class="err"></div>'
+    +'<div class="btns" style="--acc:'+accColor(a)+'"><button type="button" class="btn" data-act="close">취소</button><button type="button" class="btn pri" data-act="savename">저장</button></div>'
+  ,'n-name');
+  sheet.dataset.acct=a.id;
+}
+
 /* ---------- confirm / menu / backup ---------- */
 var confirmFn=null;
 function openConfirm(title,text,yesLabel,fn,danger){
@@ -496,7 +508,18 @@ document.addEventListener('keydown',function(e){
 
 /* ---------- actions ---------- */
 var H={
-  tab:function(t){state.ui.acct=t.dataset.id; save(); render()},
+  tab:function(t){
+    if(t.dataset.id===activeAcct().id){openRename(t.dataset.id); return}
+    state.ui.acct=t.dataset.id; save(); render();
+  },
+  savename:function(){
+    var n=val('n-name').trim(), id=sheet.dataset.acct;
+    if(!n) return setErr('이름을 입력해 주세요');
+    Object.keys(state.months).forEach(function(k){
+      state.months[k].accounts.forEach(function(a){if(a.id===id) a.name=n});
+    });
+    save(); render(); closeSheet(); toast('통장 이름을 바꿨어요');
+  },
   prev:function(){var k=addMonth(state.current,-1); if(state.months[k]){state.current=k; save(); render()}},
   next:function(){
     var k=addMonth(state.current,1);
